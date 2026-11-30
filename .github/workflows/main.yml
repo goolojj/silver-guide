@@ -1,0 +1,63 @@
+name: Build Nyxen Non-Root APK
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Accept Android SDK Licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Auto-Unzip & Build Debug APK
+        run: |
+          set -e
+          WORK_DIR="$GITHUB_WORKSPACE"
+
+          if [ ! -f "build.gradle" ]; then
+            ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1)
+            if [ -z "$ZIP_FILE" ]; then
+              echo "ERROR: Neither build.gradle nor a .zip file found!"
+              exit 1
+            fi
+            echo "Extracting $ZIP_FILE..."
+            rm -rf extracted_proj
+            unzip -q "$ZIP_FILE" -d extracted_proj
+            GRADLE_FILE=$(find extracted_proj -name "settings.gradle" | head -n 1)
+            WORK_DIR=$(dirname "$GRADLE_FILE")
+          fi
+
+          cd "$WORK_DIR"
+          gradle assembleDebug --no-daemon
+
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/dist/Nyxen-debug.apk"
+
+      - name: Upload Nyxen APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nyxen-NonRoot-APK
+          path: dist/Nyxen-debug.apk
+          if-no-files-found: error
